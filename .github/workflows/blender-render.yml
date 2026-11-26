@@ -1,0 +1,77 @@
+name: Blender cloud render
+on:
+  push:
+    branches: [blender-guve-render]
+    paths:
+      - '**.blend'
+      - '**.blend.gz'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libxi6 libxrender1 libxxf86vm1 libxfixes3 libgl1 libxkbcommon0
+          curl --fail --location --retry 3 https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz -o /tmp/blender.tar.xz
+          tar -xf /tmp/blender.tar.xz -C /tmp
+      - name: Find project
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import gzip, shutil
+          files=sorted(Path('.').rglob('*.blend'))
+          if files:
+              shutil.copyfile(files[0],'/tmp/project.blend')
+          else:
+              zipped=sorted(Path('.').rglob('*.blend.gz'))
+              if not zipped:
+                  raise SystemExit('Upload the packed .blend file to this branch first.')
+              Path('/tmp/project.blend').write_bytes(gzip.decompress(zipped[0].read_bytes()))
+          PY
+      - name: Render frames
+        run: /tmp/blender-4.3.2-linux-x64/blender -b /tmp/project.blend -t 4 --python-exit-code 1 --python cloud-render/render.py -- ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.part }}
+          path: output/
+          retention-days: 3
+          if-no-files-found: error
+  assemble:
+    needs: render
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: output
+          merge-multiple: true
+      - name: Build MP4
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          python3 - <<'PY'
+          from pathlib import Path
+          missing=[i for i in range(1,1860) if not Path(f'output/frame_{i:05d}.png').exists()]
+          if missing:
+              raise SystemExit(f'Missing frames: {missing[:20]}')
+          PY
+          ffmpeg -y -framerate 30 -start_number 1 -i output/frame_%05d.png -i output/narration.mp3 -frames:v 1859 -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart Guve_Boykot_1080x1920.mp4
+          ffprobe -v error -show_entries format=duration,size -of json Guve_Boykot_1080x1920.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Guve-Boykot-Final-MP4
+          path: Guve_Boykot_1080x1920.mp4
+          retention-days: 14
+          if-no-files-found: error

@@ -1,0 +1,2 @@
+# Blender cloud render
+Upload Guve_Boykot_3D_Tum_Sahneler.blend to the root of the blender-guve-render branch. The packed narration must be included. The push automatically starts eight CPU render tasks. Download Guve-Boykot-Final-MP4 from the completed Actions run. Each frame logs its active camera; output is 1080x1920, 30 FPS, 1859 frames. Blender is GPL open source; this workflow does not assign a new license to the scene or audio.
